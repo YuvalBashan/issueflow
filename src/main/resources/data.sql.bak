@@ -1,0 +1,2 @@
+-- Seed data goes here (optional).
+-- Tables are created by schema.sql; Hibernate manages the schema via ddl-auto: update.

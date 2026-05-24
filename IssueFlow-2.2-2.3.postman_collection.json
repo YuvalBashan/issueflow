@@ -1,0 +1,387 @@
+{
+  "info": {
+    "name": "IssueFlow – §2.2 Auth + §2.3 Projects",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl",      "value": "http://localhost:8080" },
+    { "key": "aliceToken",   "value": "" },
+    { "key": "adminToken",   "value": "" },
+    { "key": "projectId",    "value": "" },
+    { "key": "aliceId",      "value": "" }
+  ],
+  "item": [
+
+    {
+      "name": "── SETUP ──────────────────────────────",
+      "item": [
+
+        {
+          "name": "1 – Register alice (DEVELOPER)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/users", "host": ["{{baseUrl}}"], "path": ["users"] },
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"alice\",\n  \"email\": \"alice@test.com\",\n  \"fullName\": \"Alice Dev\",\n  \"password\": \"secret123\",\n  \"role\": \"DEVELOPER\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Register alice → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Has id', () => pm.expect(pm.response.json()).to.have.property('id'));",
+            "pm.test('No password in response', () => pm.expect(pm.response.json()).to.not.have.property('password'));",
+            "pm.collectionVariables.set('aliceId', pm.response.json().id);"
+          ]}}]
+        },
+
+        {
+          "name": "2 – Register bob (ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/users", "host": ["{{baseUrl}}"], "path": ["users"] },
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"bob_admin\",\n  \"email\": \"bob@test.com\",\n  \"fullName\": \"Bob Admin\",\n  \"password\": \"admin123\",\n  \"role\": \"ADMIN\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Register bob → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Role is ADMIN', () => pm.expect(pm.response.json().role).to.eql('ADMIN'));"
+          ]}}]
+        }
+
+      ]
+    },
+
+    {
+      "name": "── §2.2  AUTH ──────────────────────────",
+      "item": [
+
+        {
+          "name": "3 – Login as alice (saves {{aliceToken}})",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"secret123\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Login → 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.test('accessToken present', () => pm.expect(j).to.have.property('accessToken'));",
+            "pm.test('tokenType is Bearer', () => pm.expect(j.tokenType).to.eql('Bearer'));",
+            "pm.test('expiresIn is 3600', () => pm.expect(j.expiresIn).to.eql(3600));",
+            "pm.collectionVariables.set('aliceToken', j.accessToken);"
+          ]}}]
+        },
+
+        {
+          "name": "4 – GET /auth/me (alice profile)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth","me"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Me → 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.test('username is alice', () => pm.expect(j.username).to.eql('alice'));",
+            "pm.test('No password field', () => pm.expect(j).to.not.have.property('password'));",
+            "pm.collectionVariables.set('aliceId', j.id);"
+          ]}}]
+        },
+
+        {
+          "name": "5 – GET /auth/me with NO token → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth","me"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('No token → 401', () => pm.response.to.have.status(401));"
+          ]}}]
+        },
+
+        {
+          "name": "6 – Login with wrong password → 401",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"alice\",\n  \"password\": \"WRONGPASSWORD\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Wrong password → 401', () => pm.response.to.have.status(401));",
+            "pm.test('Error says Invalid credentials', () => pm.expect(pm.response.json().error).to.eql('Invalid credentials'));"
+          ]}}]
+        }
+
+      ]
+    },
+
+    {
+      "name": "── §2.3  PROJECTS ──────────────────────",
+      "item": [
+
+        {
+          "name": "7 – Create project (saves {{projectId}})",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{aliceToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"IssueFlow MVP\",\n  \"description\": \"Main project for tracking tickets\",\n  \"ownerId\": {{aliceId}}\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Create project → 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.test('Has id', () => pm.expect(j).to.have.property('id'));",
+            "pm.test('Name is IssueFlow MVP', () => pm.expect(j.name).to.eql('IssueFlow MVP'));",
+            "pm.test('Has ownerId', () => pm.expect(j).to.have.property('ownerId'));",
+            "pm.collectionVariables.set('projectId', j.id);"
+          ]}}]
+        },
+
+        {
+          "name": "8 – GET /projects (list all, non-deleted)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('List projects → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));",
+            "pm.test('Contains created project', () => {",
+            "  const id = parseInt(pm.collectionVariables.get('projectId'));",
+            "  pm.expect(pm.response.json().some(p => p.id === id)).to.be.true;",
+            "});"
+          ]}}]
+        },
+
+        {
+          "name": "9 – GET /projects/:id",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Get by id → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Correct id', () => pm.expect(pm.response.json().id).to.eql(parseInt(pm.collectionVariables.get('projectId'))));"
+          ]}}]
+        },
+
+        {
+          "name": "10 – PUT /projects/:id (update name)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{aliceToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"IssueFlow MVP – Updated\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Update → 200', () => pm.response.to.have.status(200));"
+          ]}}]
+        },
+
+        {
+          "name": "11 – GET /projects/:id (verify update applied)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Updated name persisted', () => pm.expect(pm.response.json().name).to.eql('IssueFlow MVP – Updated'));",
+            "pm.test('Description unchanged', () => pm.expect(pm.response.json().description).to.eql('Main project for tracking tickets'));"
+          ]}}]
+        },
+
+        {
+          "name": "12 – GET /projects/deleted as alice (DEVELOPER) → 400",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/deleted", "host": ["{{baseUrl}}"], "path": ["projects","deleted"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Non-admin blocked → 400', () => pm.response.to.have.status(400));",
+            "pm.test('Correct error message', () => pm.expect(pm.response.json().error).to.eql('Only ADMIN users can perform this action'));"
+          ]}}]
+        },
+
+        {
+          "name": "13 – Login as bob_admin (saves {{adminToken}})",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"bob_admin\",\n  \"password\": \"admin123\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Admin login → 200', () => pm.response.to.have.status(200));",
+            "pm.collectionVariables.set('adminToken', pm.response.json().accessToken);"
+          ]}}]
+        },
+
+        {
+          "name": "14 – GET /projects/deleted as bob (ADMIN) – empty before delete",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/deleted", "host": ["{{baseUrl}}"], "path": ["projects","deleted"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Admin can list deleted → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"
+          ]}}]
+        },
+
+        {
+          "name": "15 – DELETE /projects/:id (soft delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Delete → 200', () => pm.response.to.have.status(200));"
+          ]}}]
+        },
+
+        {
+          "name": "16 – GET /projects (deleted project must NOT appear)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Deleted project hidden → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Deleted project not in list', () => {",
+            "  const id = parseInt(pm.collectionVariables.get('projectId'));",
+            "  pm.expect(pm.response.json().some(p => p.id === id)).to.be.false;",
+            "});"
+          ]}}]
+        },
+
+        {
+          "name": "17 – GET /projects/:id after delete → 404",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Deleted project returns 404', () => pm.response.to.have.status(404));"
+          ]}}]
+        },
+
+        {
+          "name": "18 – GET /projects/deleted as bob (project must appear)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/deleted", "host": ["{{baseUrl}}"], "path": ["projects","deleted"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Deleted list → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Deleted project appears in list', () => {",
+            "  const id = parseInt(pm.collectionVariables.get('projectId'));",
+            "  pm.expect(pm.response.json().some(p => p.id === id)).to.be.true;",
+            "});"
+          ]}}]
+        },
+
+        {
+          "name": "19 – POST /projects/:id/restore (ADMIN restores)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/restore", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","restore"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Restore → 200', () => pm.response.to.have.status(200));"
+          ]}}]
+        },
+
+        {
+          "name": "20 – GET /projects (restored project must reappear)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Restored project visible → 200', () => pm.response.to.have.status(200));",
+            "pm.test('Restored project back in list', () => {",
+            "  const id = parseInt(pm.collectionVariables.get('projectId'));",
+            "  pm.expect(pm.response.json().some(p => p.id === id)).to.be.true;",
+            "});"
+          ]}}]
+        },
+
+        {
+          "name": "21 – POST /projects/:id/restore as alice (non-admin) → 400",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/restore", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","restore"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Non-admin cannot restore → 400', () => pm.response.to.have.status(400));",
+            "pm.test('Correct error message', () => pm.expect(pm.response.json().error).to.eql('Only ADMIN users can perform this action'));"
+          ]}}]
+        },
+
+        {
+          "name": "22 – GET /projects with NO token → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('No token → 401', () => pm.response.to.have.status(401));"
+          ]}}]
+        }
+
+      ]
+    },
+
+    {
+      "name": "── §2.2  LOGOUT ────────────────────────",
+      "item": [
+
+        {
+          "name": "23 – POST /auth/logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/auth/logout", "host": ["{{baseUrl}}"], "path": ["auth","logout"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Logout → 200', () => pm.response.to.have.status(200));"
+          ]}}]
+        },
+
+        {
+          "name": "24 – GET /auth/me with revoked token → 401",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{aliceToken}}" }],
+            "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth","me"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('Revoked token → 401', () => pm.response.to.have.status(401));"
+          ]}}]
+        }
+
+      ]
+    }
+
+  ]
+}
